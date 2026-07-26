@@ -1,6 +1,6 @@
 package com.example.addon.modules;
 
-import com.example.addon.AddonTemplate;
+import com.example.addon.ExampleAddon;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.settings.*;
@@ -14,12 +14,19 @@ import net.minecraft.block.entity.TrappedChestBlockEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.world.chunk.WorldChunk;
 
-import java.util.List;
-
+/**
+ * Renders boxes/tracers on chests, trapped chests, and ender chests
+ * within render distance. Client-side visual only - does not open,
+ * interact with, or path to anything.
+ */
 public class ChestEspModule extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgRender = settings.createGroup("Rendering");
+
+    // ---- General ----
 
     private final Setting<Boolean> normalChests = sgGeneral.add(new BoolSetting.Builder()
         .name("normal-chests")
@@ -41,6 +48,8 @@ public class ChestEspModule extends Module {
         .defaultValue(true)
         .build()
     );
+
+    // ---- Rendering ----
 
     private final Setting<ShapeMode> shapeMode = sgRender.add(new EnumSetting.Builder<ShapeMode>()
         .name("shape-mode")
@@ -92,46 +101,54 @@ public class ChestEspModule extends Module {
     );
 
     public ChestEspModule() {
-        super(AddonTemplate.CATEGORY, "chest-esp", "Renders boxes on chests, trapped chests, and ender chests.");
+        super(ExampleAddon.CATEGORY, "chest-esp", "Renders boxes on chests, trapped chests, and ender chests.");
     }
 
     @EventHandler
     private void onRender(Render3DEvent event) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.world == null) return;
+        if (mc.world == null || mc.player == null) return;
 
-        List<BlockEntity> entities = mc.world.blockEntities.values().stream().toList();
+        int viewDist = mc.options.getViewDistance().getValue();
+        ChunkPos playerChunk = mc.player.getChunkPos();
 
-        for (BlockEntity be : entities) {
-            if (be == null) continue;
+        for (int x = -viewDist; x <= viewDist; x++) {
+            for (int z = -viewDist; z <= viewDist; z++) {
+                WorldChunk chunk = mc.world.getChunk(playerChunk.x + x, playerChunk.z + z);
+                if (chunk == null) continue;
 
-            SettingColor fill = null;
-            SettingColor line = null;
+                for (BlockEntity be : chunk.getBlockEntities().values()) {
+                    if (be == null) continue;
 
-            if (be instanceof TrappedChestBlockEntity) {
-                if (!trappedChests.get()) continue;
-                fill = trappedColor.get();
-                line = trappedLineColor.get();
-            } else if (be instanceof ChestBlockEntity) {
-                if (!normalChests.get()) continue;
-                fill = normalColor.get();
-                line = normalLineColor.get();
-            } else if (be instanceof EnderChestBlockEntity) {
-                if (!enderChests.get()) continue;
-                fill = enderColor.get();
-                line = enderLineColor.get();
-            } else {
-                continue;
+                    SettingColor fill;
+                    SettingColor line;
+
+                    if (be instanceof TrappedChestBlockEntity) {
+                        if (!trappedChests.get()) continue;
+                        fill = trappedColor.get();
+                        line = trappedLineColor.get();
+                    } else if (be instanceof ChestBlockEntity) {
+                        if (!normalChests.get()) continue;
+                        fill = normalColor.get();
+                        line = normalLineColor.get();
+                    } else if (be instanceof EnderChestBlockEntity) {
+                        if (!enderChests.get()) continue;
+                        fill = enderColor.get();
+                        line = enderLineColor.get();
+                    } else {
+                        continue;
+                    }
+
+                    BlockPos pos = be.getPos();
+                    Box box = new Box(pos);
+
+                    event.renderer.box(
+                        box.minX, box.minY, box.minZ,
+                        box.maxX, box.maxY, box.maxZ,
+                        fill, line, shapeMode.get(), 0
+                    );
+                }
             }
-
-            BlockPos pos = be.getPos();
-            Box box = new Box(pos);
-
-            event.renderer.box(
-                box.minX, box.minY, box.minZ,
-                box.maxX, box.maxY, box.maxZ,
-                fill, line, shapeMode.get(), 0
-            );
         }
     }
-                                                                       }
+}
